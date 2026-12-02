@@ -173,12 +173,13 @@ export function bindView(root, vm) {
   root.querySelector("#sb-open")?.addEventListener("click", () => fileInput?.click());
   const shareBtn = root.querySelector("#sb-share");
   shareBtn?.addEventListener("click", async () => {
-    const token = vm.writeFragment();
-    if (!token) return;
+    const sharePath = vm.writeShareUrl();
+    if (!sharePath) return;
+    const href = new URL(sharePath, location.origin).href;
     try {
-      await navigator.clipboard.writeText(location.href);
+      await navigator.clipboard.writeText(href);
     } catch {
-      /* hash is already in the address bar */
+      /* hash or ?url= is already in the address bar */
     }
     const prev = shareBtn.textContent;
     shareBtn.textContent = "Copied to clipboard";

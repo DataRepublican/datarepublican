@@ -103,6 +103,23 @@ test.describe("Show Don't Tell", () => {
     expect(modal).toBe(true);
   });
 
+  test("Load URL writes encoded ?url= into the address bar", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openBuilder(page);
+    const raw = HOST + "/sankeybuilder/fixtures/osf-alliance.json";
+    await page.locator("#sb-load-url").click();
+    await page.locator("#sb-url").fill(raw);
+    await page.locator("#sb-load-form button[type='submit']").click();
+    await expect(page.locator("#sb-status")).toContainText("OSF to Example Alliance");
+    const encoded = encodeURIComponent(raw);
+    await expect.poll(() => page.url()).toContain("url=" + encoded);
+    await page.locator("#sb-share").click();
+    expect(page.url()).toContain("url=" + encoded);
+    await expect(page.locator("#sb-share")).toHaveText("Copied to clipboard");
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toContain("url=" + encoded);
+  });
+
   test("demo fixture draws grant and partner edges", async ({ page }) => {
     await openBuilder(page);
     await page.goto(HOST + "/sankeybuilder/?url=/sankeybuilder/fixtures/osf-alliance.json", {

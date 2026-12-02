@@ -63,4 +63,4 @@ Gists can be edited or deleted. **Save JSON** is the copy that lives on your dis
 
 ## This site does not publish gists
 
-There is no GitHub sign-in here. To share a graph: **Save JSON**, paste that file into [gist.github.com](https://gist.github.com), then **Load URL** with the raw link (or send someone `?url=` plus that raw URL). **Save diagram** downloads the picture as SVG, the same idea as Download SVG on the charity explorer.
+There is no GitHub sign-in here. To share a graph: **Save JSON**, paste that file into [gist.github.com](https://gist.github.com), then **Load URL** with the raw link. Load URL puts `?url=` plus the **URL-encoded** raw gist in the address bar; **Share URL** copies that. **Save diagram** downloads the picture as SVG, the same idea as Download SVG on the charity explorer.
