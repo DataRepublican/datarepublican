@@ -15,6 +15,8 @@ import {
   parseLocationShare,
   gistRawUrl,
   isAllowedLoadUrl,
+  sharePathForSource,
+  sharePathForFragment,
 } from "./share.js";
 import { memoryStore } from "./store.js";
 
@@ -49,6 +51,7 @@ export class SankeyBuilderViewModel {
     this.clickMode = "add";
     this.flowScale = 1;
     this.camera = null;
+    this.sourceUrl = null;
   }
 
   subscribe(fn) {
@@ -70,12 +73,13 @@ export class SankeyBuilderViewModel {
     this.notify();
   }
 
-  loadParsed(parsed, { persist = true } = {}) {
+  loadParsed(parsed, { persist = true, keepSource = false } = {}) {
     if (!parsed.ok && parsed.errors.length && parsed.doc.nodes.length === 0) {
       this.error = parsed.errors.join("; ");
       this.notify();
       return false;
     }
+    if (!keepSource) this.sourceUrl = null;
     this.doc = new GraphDocument(parsed.doc);
     this.error = parsed.ok ? "" : parsed.errors.join("; ");
     this.selectedId = null;
@@ -456,6 +460,8 @@ export class SankeyBuilderViewModel {
     this.hidden = new Set();
     this.error = "";
     this.status = "New graph";
+    this.sourceUrl = null;
+    this.replaceShare(this.location.pathname || "/sankeybuilder/");
     this.saveLocal();
     this.notify();
   }
@@ -504,8 +510,12 @@ export class SankeyBuilderViewModel {
       const res = await this.fetchFn(target);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
-      const ok = this.loadJSON(text);
-      if (ok) this.status = `Loaded ${target}`;
+      const ok = this.loadJSON(text, { keepSource: true });
+      if (ok) {
+        this.sourceUrl = target;
+        this.status = `Loaded ${target}`;
+        this.writeShareUrl();
+      }
       return ok;
     } catch (e) {
       this.error = `Could not load that URL (${e.message || e})`;
@@ -514,21 +524,37 @@ export class SankeyBuilderViewModel {
     }
   }
 
-  writeFragment() {
+  replaceShare(url) {
+    try {
+      this.history.replaceState(null, "", url);
+    } catch {
+      /* tests, or a too-long URL the browser rejected */
+    }
+  }
+
+  /** Address-bar share path: encoded `?url=` when loaded from a gist, else `#d=`. */
+  writeShareUrl() {
+    const path = this.location.pathname || "/sankeybuilder/";
+    if (this.sourceUrl) {
+      const url = sharePathForSource(path, this.sourceUrl);
+      this.replaceShare(url);
+      this.notify();
+      return url;
+    }
     const token = encodeFragment(this.doc.toJSON());
     if (!token) {
       this.status = "Graph is too large for a URL. Save a JSON file or a gist instead.";
       this.notify();
       return null;
     }
-    const url = `${this.location.pathname || "/sankeybuilder/"}#d=${token}`;
-    try {
-      this.history.replaceState(null, "", url);
-    } catch {
-      /* tests, or a too-long URL the browser rejected */
-    }
+    const url = sharePathForFragment(path, token);
+    this.replaceShare(url);
     this.notify();
-    return token;
+    return url;
+  }
+
+  writeFragment() {
+    return this.writeShareUrl();
   }
 
   async bootFromLocation() {

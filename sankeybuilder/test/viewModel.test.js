@@ -222,18 +222,50 @@ describe("SankeyBuilderViewModel", () => {
   });
 
   it("loads a gist raw URL through fetch", async () => {
+    const replaced = [];
+    const raw =
+      "https://gist.githubusercontent.com/twinforces/abc/raw/graph.json";
     const v = new SankeyBuilderViewModel({
       store: memoryStore(),
       fetch: async () => ({
         ok: true,
         text: async () => JSON.stringify(rogan),
       }),
+      location: { pathname: "/sankeybuilder/", search: "", hash: "", origin: "" },
+      history: { replaceState: (_s, _t, url) => replaced.push(url) },
     });
-    const ok = await v.loadFromUrl(
-      "https://gist.githubusercontent.com/twinforces/abc/raw/graph.json",
-    );
+    const ok = await v.loadFromUrl(raw);
     expect(ok).toBe(true);
     expect(v.doc.nodes.map((n) => n.id)).toContain("susan-wiles");
+    expect(replaced.at(-1)).toBe(
+      "/sankeybuilder/?url=" + encodeURIComponent(raw),
+    );
+    const shared = v.writeShareUrl();
+    expect(shared).toBe("/sankeybuilder/?url=" + encodeURIComponent(raw));
+    expect(shared).toContain("%3A%2F%2F");
+  });
+
+  it("rewrites a gist page URL into encoded ?url= on load", async () => {
+    const replaced = [];
+    const v = new SankeyBuilderViewModel({
+      store: memoryStore(),
+      fetch: async () => ({
+        ok: true,
+        text: async () => JSON.stringify(rogan),
+      }),
+      location: { pathname: "/sankeybuilder/", search: "", hash: "", origin: "" },
+      history: { replaceState: (_s, _t, url) => replaced.push(url) },
+    });
+    const ok = await v.loadFromUrl(
+      "https://gist.github.com/twinforces/abcdef1234567890",
+    );
+    expect(ok).toBe(true);
+    expect(replaced.at(-1)).toBe(
+      "/sankeybuilder/?url=" +
+        encodeURIComponent(
+          "https://gist.githubusercontent.com/twinforces/abcdef1234567890/raw",
+        ),
+    );
   });
 
   it("writes a #d= fragment for a small graph", () => {
@@ -244,8 +276,8 @@ describe("SankeyBuilderViewModel", () => {
       history: { replaceState: (_s, _t, url) => replaced.push(url) },
     });
     v.upsertNode({ name: "Solo", kind: "person" });
-    const token = v.writeFragment();
-    expect(token).toBeTruthy();
+    const share = v.writeShareUrl();
+    expect(share).toMatch(/^\/sankeybuilder\/#d=/);
     expect(replaced[0]).toMatch(/^\/sankeybuilder\/#d=/);
   });
 });

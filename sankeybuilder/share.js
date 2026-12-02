@@ -108,3 +108,14 @@ export function gistRawUrl(value) {
   }
   return "";
 }
+
+/** Path + encoded `?url=` for a gist (or other allowed load URL). */
+export function sharePathForSource(pathname, sourceUrl) {
+  const path = pathname || "/sankeybuilder/";
+  return `${path}?url=${encodeURIComponent(sourceUrl)}`;
+}
+
+export function sharePathForFragment(pathname, token) {
+  const path = pathname || "/sankeybuilder/";
+  return `${path}#d=${token}`;
+}

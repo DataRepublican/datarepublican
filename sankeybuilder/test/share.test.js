@@ -5,6 +5,7 @@ import {
   gistRawUrl,
   isAllowedLoadUrl,
   parseLocationShare,
+  sharePathForSource,
 } from "../share.js";
 
 describe("share", () => {
@@ -40,5 +41,17 @@ describe("share", () => {
     const token = encodeFragment({ version: 1, title: "frag" });
     const share = parseLocationShare("", `#d=${token}`);
     expect(share.type).toBe("fragment");
+  });
+
+  it("encodes a gist raw URL into ?url=", () => {
+    const raw = "https://gist.githubusercontent.com/twinforces/abcdef1234567890/raw";
+    const path = sharePathForSource("/sankeybuilder/", raw);
+    expect(path).toBe(
+      "/sankeybuilder/?url=" + encodeURIComponent(raw),
+    );
+    expect(path).toContain("https%3A%2F%2F");
+    const share = parseLocationShare(path.replace("/sankeybuilder/", ""), "");
+    expect(share.type).toBe("url");
+    expect(share.value).toBe(raw);
   });
 });
