@@ -18,7 +18,7 @@ const FILES_10M = [
 
 export const DATA_FILES = {
   dbVersion: "2026-12-26T04:37:27Z",
-  defaultBand: "10M",
+  defaultBand: "all",
   bands: [
     {
       id: "10M",
@@ -72,7 +72,7 @@ export const DATA_FILES = {
       adj: {
         shardCount: 1024,
         baseFile: "https://www.grumpytechbro.com/browse/tsv_chunks/adj/shard_",
-        hubBaseFile: "https://www.grumpytechbro.com/browse/tsv_chunks/adj/",
+        hubBaseFile: "/browse/tsv_chunks/hubs/",
       },
       files: [],
     },

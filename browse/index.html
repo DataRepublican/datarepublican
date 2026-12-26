@@ -112,12 +112,6 @@ title: Charity explorer - Sankey chart of NGOs and their flows
       </button>
     </div>
     <span id="downloadPanel" class="flex gap-3 items-end hidden">
-      <div
-        id="bandControl"
-        class="band-control"
-        role="radiogroup"
-        aria-label="Dollar band"
-      ></div>
       <button
         id="downloadBtn"
         class="text-gray-500 hover:text-black-800 flex items-center gap-1 text-base"
@@ -167,17 +161,14 @@ title: Charity explorer - Sankey chart of NGOs and their flows
       flows don't dwarf small ones, you can adjust scaling up or down with the
       buttons to the left of the zoom controls. Octogons (aka stop sign) are
       NGOs that don't have any outflows to other NGOs, presumably spend it all.
-      Dashed octagons are <b>name-only</b> (no EIN on the 990, or grants below
-      this dollar cut). Click a node to <b>focus</b>
+      Dashed octagons are <b>name-only</b> (no EIN on the 990). Click a node to <b>focus</b>
       it (this org and its up/down only). Hats still expand 3 more on that side;
       double-click expands both sides. Alt-click opens the control panel.
-      The <b>$10M / $1M / All</b> notches each load a full new set (another wait).
-      $10M ships with the site; $1M and All download from grumpytechbro.com.
+      Neighborhoods load from the All warehouse as you go — one org is a small zip, not a 382 MB download.
       Preset <b>add</b> seeds several nodes (Uniparty); flip the switch to replace.
       Click mode sits above circular links: pointing hand (default) isolates that org,
       expand-arrows frames it ± one hop (camera only), plus expands hops and keeps the graph,
-      magnifying glass opens the inspector. Deeper bands load from leftover
-      See more in that drawer. Drag pans.
+      magnifying glass opens the inspector. Drag pans.
       Wheel zooms. <b>Shift-drag</b> box-zooms. <b>Shift-click</b> hides a node.
     </p>
     <p class="text-xs">In the control panel:</p>
@@ -721,9 +712,8 @@ L21.96,11.51"
     </div>
     <div class="prose prose-sm flex-1">
       <p id="loadingBandTitle" class="text-sm mb-4">
-        This is the <b>$10M band</b>. About 104k organizations and 583k grants.
-        Each deeper notch is a full new load. Dashed octagons are
-        <b>name-only</b> — no EIN on the 990, or grants below this cut.
+        Neighborhoods load as you go from the All warehouse. Dashed octagons are
+        <b>name-only</b> — no EIN on the 990.
       </p>
       <p id="loadingBandBody" class="text-sm mb-4">
         After this finishes, pick a preset or search an EIN. Click a node to
@@ -739,7 +729,7 @@ L21.96,11.51"
         should be seconds, until we ship a new data version.
       </p>
       <p id="loadingBandLocal" class="text-sm mb-4 show-db-load">
-        Welcome back — loading the $10M band from your local store.
+        Welcome back — restoring this browser's neighborhood cache.
       </p>
       <p class="text-sm mb-4">
         Open source:
@@ -769,7 +759,7 @@ L21.96,11.51"
         All code/data is open source, hosted at
         <a href="https://github.com/twinforces" target="_blank">github</a>.
         <a href="https://www.grumpytechbro.com/irs990.html" target="_blank" rel="noopener">Export Database</a>
-        opens the warehouse in a new tab. The $1M notch above is the next in-browser load.
+        opens the warehouse in a new tab.
       </p>
     </div>
   </div>
