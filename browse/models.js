@@ -390,6 +390,14 @@ async function hasValidData(db) {
       return false;
     }
     const loadMode = await idbGetMeta(db, "load");
+    if (bandIsAdj(bandById(defaultBandId()))) {
+      if (loadMode !== "adj") {
+        console.info("IndexedDB is a bulk band; All neighborhood is the default now");
+        return false;
+      }
+      loadingViaDB();
+      return true;
+    }
     if (loadMode === "adj") {
       loadingViaDB();
       return true;
@@ -933,7 +941,7 @@ async function ingestAdjZip(db, blob) {
       filer_ein,
       grant_ein,
       amt: parseInt(row.grant_amt || row.amt || "0", 10) || 0,
-      grantType: "regular",
+      grantType: filer_ein === GOV_EIN ? "gov" : "regular",
       inferred: row.inferred === "1" || row.inferred === "true",
       suggested_ein: row.suggested_ein || "",
     };
@@ -943,7 +951,7 @@ async function ingestAdjZip(db, blob) {
       grant.filer_ein !== grant.grant_ein &&
       isGraphKey(grant.grant_ein)
     ) {
-      Grant.loadGrantRow(grant, "regular", { accumulate: false });
+      Grant.loadGrantRow(grant, grant.grantType, { accumulate: false });
       storedGrants.push(grant);
     }
   }
@@ -1042,8 +1050,9 @@ export class BrowseViewModel {
     return result;
   }
 
-  loadPreset(preset, mode) {
-    const eins = preset.eins;
+  async loadPreset(preset, mode) {
+    const eins = (preset.eins || []).map((e) => String(e).replace(/-/g, ""));
+    if (this.adjMode) await this.ensureAdjMany(eins);
     this.lastPresetTitle = preset.title || null;
     const useSink = preset.sink === "patientSubsidies";
     const sinkPlace = (e) => (useSink ? `${e}~0~1` : e);
@@ -1335,15 +1344,19 @@ export class BrowseViewModel {
       DEBUGLOG = true; //get smart!
       return;
     }
-    const c = Charity.getCharity(ein);
+    const id = String(ein).split(/[:~]/)[0];
+    let tail = String(ein).split(/[:~]/).slice(1);
+    if (!tail || tail.length == 0) {
+      tail = [START_REVEAL, START_REVEAL];
+    }
+    const c = Charity.getCharity(id) || Charity.getCharity(ein);
     if (c) {
-      let tail = ein.split(/[:~]/).slice(1);
-      if (!tail || tail.length == 0) {
-        tail = [START_REVEAL, START_REVEAL];
-      }
       this.showList[c.ein] = tail;
       if (!c.isVisible) c.place(tail[0], tail[1]);
       else c.desiredVisible = true; // we don't have to place it if its already visible but we do have to record the users desire.
+    } else if (this.adjMode && isGraphKey(id)) {
+      // Shard is not loaded yet; keep the URL id so hydrateAdj can fetch it.
+      this.showList[id] = tail;
     }
   }
 
@@ -2420,9 +2433,6 @@ export class BrowseViewModel {
     if (DEBUGLOG) console.timeEnd("buildTheWorld");
 
     if (this.adjMode) {
-      if (DEBUGLOG) console.time("buildGovCharity");
-      await this.buildGovCharity(this.db);
-      if (DEBUGLOG) console.timeEnd("buildGovCharity");
       await idbPutMeta(this.db, {
         generated: true,
         version: DATA_FILES.dbVersion,
@@ -2489,11 +2499,7 @@ export class BrowseViewModel {
         throw new Error(`HTTP ${response.status} for ${url}`);
       }
       const meta = await ingestAdjZip(this.db, await response.blob());
-      if (meta && meta.overflow) {
-        for (const [ein, dirs] of Object.entries(meta.overflow)) {
-          this.adjOverflow[ein] = dirs;
-        }
-      }
+      this.applyAdjOverflow(meta);
       this.loadedShards.add(shard);
     })();
     this.shardInflight.set(shard, run);
@@ -2504,21 +2510,46 @@ export class BrowseViewModel {
     }
   }
 
+  applyAdjOverflow(meta) {
+    if (!meta || !meta.overflow) return;
+    for (const [ein, dirs] of Object.entries(meta.overflow)) {
+      this.adjOverflow[ein] = dirs;
+    }
+  }
+
   async fetchAdjHub(name) {
     if (this.loadedShards.has(name)) return;
-    const url = this.adjHubUrl(name);
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} for ${url}`);
+    const pending = this.shardInflight.get(name);
+    if (pending) return pending;
+    const run = (async () => {
+      const url = this.adjHubUrl(name);
+      updateStatus(`Loading neighborhood ${name}…`);
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} for ${url}`);
+      }
+      const meta = await ingestAdjZip(this.db, await response.blob());
+      this.applyAdjOverflow(meta);
+      this.loadedShards.add(name);
+    })();
+    this.shardInflight.set(name, run);
+    try {
+      await run;
+    } finally {
+      this.shardInflight.delete(name);
     }
-    await ingestAdjZip(this.db, await response.blob());
-    this.loadedShards.add(name);
   }
 
   async ensureAdj(ein) {
     if (!this.adjMode) return;
     const id = String(ein || "").split(/[:~]/)[0];
     if (!id) return;
+    if (id === this.GOV_EIN) {
+      await this.fetchAdjHub("usg.tsv.zip");
+      const gov = Charity.getCharity(id);
+      if (gov) gov.adjComplete = true;
+      return;
+    }
     const band = bandById(this.loadedBand);
     const nShards = (band && band.adj && band.adj.shardCount) || ADJ_SHARD_COUNT;
     const c = Charity.getCharity(id);
@@ -2532,11 +2563,18 @@ export class BrowseViewModel {
     const id = String(ein || "").split(/[:~]/)[0];
     const ov = this.adjOverflow[id];
     if (!ov) return;
-    const files = [...(ov.out || []), ...(ov.in || [])];
-    for (const name of files) {
+    const c = Charity.getCharity(id);
+    const needOut = !c || c.invisibleGrants.length < NEXT_REVEAL;
+    const needIn = !c || c.invisibleGrantsIn.length < NEXT_REVEAL;
+    const next = [];
+    if (needOut && ov.out && ov.out.length) next.push(ov.out.shift());
+    if (needIn && ov.in && ov.in.length) next.push(ov.in.shift());
+    for (const name of next) {
       await this.fetchAdjHub(name);
     }
-    delete this.adjOverflow[id];
+    if (!(ov.out && ov.out.length) && !(ov.in && ov.in.length)) {
+      delete this.adjOverflow[id];
+    }
   }
 
   async ensureAdjMany(eins) {
@@ -2551,16 +2589,19 @@ export class BrowseViewModel {
     )
   ) {
     if (!this.adjMode) return;
-    this.parseQueryParams(params);
-    await this.ensureAdjMany(this.getShowList());
+    const fromUrl = this.parseParamsWithOldNew(params, "ein", "e");
+    const pending = [...fromUrl, ...this.getShowList()];
+    await this.ensureAdjMany(pending);
+    if (fromUrl.length) this.parseQueryParams(params);
+    else if (this.getShowList().length) this.setShowList(this.getShowList());
   }
 
   /**
-   * Opt-in to a deeper dollar band. Returns { status: current|unavailable|loaded, band }.
+   * Switch dollar band. Returns { status: current|unavailable|loaded, band }.
    * Caller shows the loader; this fetches/replaces IndexedDB when files exist.
    */
   async requestBand(bandId) {
-    if (!canUpgradeBand(this.loadedBand, bandId)) {
+    if (bandId === this.loadedBand) {
       return { status: "current", band: this.loadedBand };
     }
     const band = bandById(bandId);
@@ -2581,7 +2622,9 @@ export class BrowseViewModel {
       await clearGraphStores(this.db);
       loadingViaWeb();
       updateStatus(
-        `Downloading ${bandCutLabel(bandId)} band (another wait)...`
+        bandIsAdj(band)
+          ? `Loading ${bandCutLabel(bandId)} neighborhood…`
+          : `Downloading ${bandCutLabel(bandId)} band (another wait)...`
       );
       const tWeb = typeof performance !== "undefined" ? performance.now() : Date.now();
       await this.ingestBandFromWeb(bandId);
@@ -2864,10 +2907,13 @@ export class Charity {
       console.warn(`Skipping charity row: missing filer_ein`, row);
       return;
     }
-    const isMember = row.adj_role !== "stub";
+    const isStub = row.adj_role === "stub";
+    const isMember = row.adj_role === "member" || (!isStub && ein !== GOV_EIN);
     const existing = Charity.charityLookup[ein];
     if (existing) {
-      if (isMember) existing.adjComplete = true;
+      if (row.adj_role === "member") existing.adjComplete = true;
+      else if (isMember && !(viewModel && viewModel.adjMode && ein === GOV_EIN))
+        existing.adjComplete = true;
       return existing;
     }
     const name = row.name || row.filer_name || "Unknown Charity";
@@ -2889,6 +2935,9 @@ export class Charity {
       row,
     });
     c.adjComplete = isMember;
+    if (ein === GOV_EIN && viewModel && viewModel.adjMode && row.adj_role !== "member") {
+      c.adjComplete = false;
+    }
     return c;
   }
 

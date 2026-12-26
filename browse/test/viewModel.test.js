@@ -175,9 +175,9 @@ describe("BrowseViewModel", () => {
     expect(g.nodes.leftover.kind).toBe("leftover");
   });
 
-  it("default band is $10M; $1M and All are hosted upgrades", () => {
-    expect(defaultBandId()).toBe("10M");
-    expect(g.vm.loadedBand).toBe("10M");
+  it("default band is All via adjacency shards", () => {
+    expect(defaultBandId()).toBe("all");
+    expect(g.vm.loadedBand).toBe("all");
     expect(canUpgradeBand("10M", "1M")).toBe(true);
     expect(canUpgradeBand("10M", "all")).toBe(true);
     expect(canUpgradeBand("1M", "10M")).toBe(false);
@@ -217,12 +217,43 @@ describe("BrowseViewModel", () => {
     }
   });
 
+  it("hydrateAdjFromURL fetches show-list EINs when the URL has none", async () => {
+    g.vm.adjMode = true;
+    g.vm.showList = { [IDS.trust]: [5, 5] };
+    const seen = [];
+    g.vm.ensureAdjMany = async (ids) => {
+      seen.push(...ids);
+    };
+    await g.vm.hydrateAdjFromURL(new URLSearchParams(""));
+    expect(seen.some((id) => String(id).startsWith(IDS.trust))).toBe(true);
+  });
+
+  it("loadPreset fetches neighborhood EINs before placing", async () => {
+    g.vm.adjMode = true;
+    const seen = [];
+    g.vm.ensureAdjMany = async (ids) => {
+      seen.push(...ids);
+    };
+    await g.vm.loadPreset(
+      { title: "NED", eins: ["52-1344831", IDS.trust] },
+      "replace"
+    );
+    expect(seen).toEqual(expect.arrayContaining(["521344831", IDS.trust]));
+    expect(g.vm.getShowList()[0]).toMatch(new RegExp(`^(521344831|${IDS.trust})~`));
+  });
+
+  it("adj mode keeps a URL EIN on the show list before the shard loads", () => {
+    g.vm.adjMode = true;
+    g.vm.parseQueryParams(new URLSearchParams("e=123456789"));
+    expect(g.vm.getShowList()[0]).toMatch(/^123456789~/);
+  });
+
   it("requestBand same band is a no-op", async () => {
-    await expect(g.vm.requestBand("10M")).resolves.toEqual({
+    await expect(g.vm.requestBand("all")).resolves.toEqual({
       status: "current",
-      band: "10M",
+      band: "all",
     });
-    expect(g.vm.loadedBand).toBe("10M");
+    expect(g.vm.loadedBand).toBe("all");
   });
 
   it("buildSankeyData node ids are graph keys; longEIN empty on ghosts", () => {

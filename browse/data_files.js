@@ -18,7 +18,7 @@ const FILES_10M = [
 
 export const DATA_FILES = {
   dbVersion: "2026-12-26T04:37:27Z",
-  defaultBand: "10M",
+  defaultBand: "all",
   bands: [
     {
       id: "10M",

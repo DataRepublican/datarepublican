@@ -102,6 +102,18 @@ function bandCopy(bandId, { missing = false, fromStore = false } = {}) {
       local: "",
     };
   }
+  if (band?.load === "adj") {
+    const fetchKb = band.fetchBytes
+      ? `${Math.round(band.fetchBytes / 1024)} KB`
+      : "about 1 MB";
+    return {
+      title: `Neighborhoods load as you go. One org is a ${fetchKb} fetch from the All warehouse (${nodes} organizations).`,
+      body: fromStore
+        ? `Welcome back — restoring this browser's neighborhood cache.`
+        : `Pick a preset or paste an EIN. Click a node to focus it. Shift-drag box-zooms; shift-click hides a node.`,
+      local: `Welcome back — restoring this browser's neighborhood cache.`,
+    };
+  }
   const extra =
     nodes && grants
       ? ` About ${nodes} organizations and ${grants} grants.`
@@ -229,7 +241,7 @@ function renderBandControl() {
 }
 
 window.requestBand = async function (id) {
-  if (!canUpgradeBand(viewModel.loadedBand, id)) return;
+  if (id === viewModel.loadedBand) return;
   const band = bandById(id);
   const missing = !bandHasFiles(band);
   dataLoaded(false);
@@ -255,7 +267,7 @@ window.requestBand = async function (id) {
 };
 
 window.loadPreset = async function (value, mode) {
-  viewModel.loadPreset(value, mode);
+  await viewModel.loadPreset(value, mode);
   await viewModel.hydrateAdjFromURL();
   hidePresets(); // our work here is done.
   renderBreadCrumbs();
@@ -2578,7 +2590,7 @@ function inspectorPrimary(node) {
     const cut = bandCutLabel(viewModel.loadedBand);
     const nextId = nextHostedBandId(viewModel.loadedBand);
     if (!nextId) {
-      return `<p>Smaller grants sit below the <b>${cut}</b> cut. Warehouse: <a href="https://www.grumpytechbro.com/irs990.html" target="_blank" rel="noopener">Export Database</a>.</p>`;
+      return `<p>More grants for this org sit in overflow. Expand a neighbor to load them. Warehouse: <a href="https://www.grumpytechbro.com/irs990.html" target="_blank" rel="noopener">Export Database</a>.</p>`;
     }
     const label = bandCutLabel(nextId);
     return `<p>Counterparties below the <b>${cut}</b> cut.</p>
