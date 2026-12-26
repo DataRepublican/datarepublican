@@ -46,6 +46,19 @@ export function isGraphKey(id) {
   return false;
 }
 
+/** Must match 990tools/browse_adj.py shard_id (FNV-1a 32-bit). */
+export const ADJ_SHARD_COUNT = 1024;
+
+export function shardId(key, n = ADJ_SHARD_COUNT) {
+  let h = 2166136261;
+  const s = String(key ?? "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return n > 0 ? h % n : 0;
+}
+
 export function kindFrom(row, ein) {
   const org = (row && row.org_type) || "";
   const xml = (row && row.xml_name) || "";

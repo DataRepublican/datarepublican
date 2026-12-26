@@ -209,7 +209,9 @@ function renderBandControl() {
         band.id !== loaded && est && t10 ? `est. ${formatDuration(est)}` : "";
       const title = isCurrent
         ? `${band.label} loaded — ${nodes} nodes, ${grants} grants, ${dollars}${waitHint}`
-        : hosted
+        : hosted && band.load === "adj"
+          ? `Open ${band.label} from neighborhood shards (${nodes} orgs in the warehouse${waitHint ? "," + waitHint : ""})`
+          : hosted
           ? `Download ${band.label} (${nodes} nodes, ${grants} grants, ${dollars}${waitHint ? "," + waitHint : ""}) — another wait`
           : `${band.label} coming soon — too large to ship with this site (${nodes} orgs${zipMb ? ", " + zipMb : ""}). Warehouse: Export Database`;
       return `<button type="button" class="${classes}" data-band="${band.id}" title="${title}" role="radio" aria-checked="${isCurrent}">
@@ -252,8 +254,9 @@ window.requestBand = async function (id) {
   renderBandControl();
 };
 
-window.loadPreset = function (value, mode) {
+window.loadPreset = async function (value, mode) {
   viewModel.loadPreset(value, mode);
+  await viewModel.hydrateAdjFromURL();
   hidePresets(); // our work here is done.
   renderBreadCrumbs();
   refresh();
@@ -635,7 +638,7 @@ $(document).ready(function () {
   });
 });
 
-function addEINFromInput() {
+async function addEINFromInput() {
   let val = $("#einShowInput").val().trim().replace(/[-\s]/g, "");
   if (!/^\d{3,9}$|86|99/) {
     // allow hack codes too.
@@ -649,12 +652,13 @@ function addEINFromInput() {
     //special hacks.
     return;
   }
+  await viewModel.ensureAdj(val);
   const charity = Charity.getCharity(val);
   if (!charity) console.warn("EIN not found in charities.csv (still adding).");
   viewModel.addToShowList(val);
   $("#einShowInput").val("");
   renderActiveEINs();
-  if (charity) charity.place(charity.ein);
+  if (charity) charity.place();
   updateQueryParams();
   generateGraph();
 }
@@ -1096,8 +1100,13 @@ function handleGraphNodeHover(event, d) {
   showGraphTip(event, d);
 }
 
-function handleGraphNodeClick(event, d, el) {
+async function handleGraphNodeClick(event, d, el) {
   event.stopPropagation();
+  if (viewModel.adjMode && d) {
+    await viewModel.ensureAdj(d.ein);
+    const mode = viewModel.modeFromEvent(event);
+    if (mode === "add") await viewModel.ensureAdjOverflow(d.ein);
+  }
   const action = viewModel.clickNode(event, d, refresh);
   if (action === "leftover" || action === "inspect") {
     showControlPanel("node", d, el);
@@ -1174,15 +1183,23 @@ function bindEvents(g) {
       d3.select(this).on("touchend", () => clearTimeout(timer)); // Cancel on touch end
     })*/
 
-  g.selectAll(".hat-up").on("click", (event, d) => {
+  g.selectAll(".hat-up").on("click", async (event, d) => {
     console.log("Hat left clicked:", d.id);
     event.stopPropagation();
+    if (viewModel.adjMode && d) {
+      await viewModel.ensureAdj(d.ein);
+      await viewModel.ensureAdjOverflow(d.ein);
+    }
     viewModel.handleUpClick(event, d, refresh);
   });
 
-  g.selectAll(".hat-down").on("click", (event, d) => {
+  g.selectAll(".hat-down").on("click", async (event, d) => {
     console.log("Hat right clicked:", d.id);
     event.stopPropagation();
+    if (viewModel.adjMode && d) {
+      await viewModel.ensureAdj(d.ein);
+      await viewModel.ensureAdjOverflow(d.ein);
+    }
     viewModel.handleDownClick(event, d, refresh);
   });
 }

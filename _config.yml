@@ -109,6 +109,9 @@ exclude:
   - 990tools
   - python
   - browse/test
+  - browse/tsv_chunks/1m
+  - browse/tsv_chunks/all
+  - browse/tsv_chunks/adj
   - vitest.config.js
   # Repo docs, not site content. Without these Jekyll copies them into the
   # build, which publishes them and adds routes that tests/routes.txt does not

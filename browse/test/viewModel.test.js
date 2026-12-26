@@ -185,6 +185,8 @@ describe("BrowseViewModel", () => {
     expect(bandHasFiles(bandById("10M"))).toBe(true);
     expect(bandHasFiles(bandById("1M"))).toBe(true);
     expect(bandHasFiles(bandById("all"))).toBe(true);
+    expect(bandById("all").load).toBe("adj");
+    expect(bandById("all").adj.shardCount).toBe(1024);
     expect(nextHostedBandId("10M")).toBe("1M");
     expect(bandById("1M").files[0].baseFile).toMatch(/^https:\/\/www\.grumpytechbro\.com\//);
   });
@@ -207,7 +209,7 @@ describe("BrowseViewModel", () => {
         Math.round(136000 * (one.zipBytes / ten.zipBytes))
       );
       expect(estimateBandLoadMs("all")).toBe(
-        Math.round(136000 * (all.zipBytes / ten.zipBytes))
+        Math.round(136000 * ((all.fetchBytes || all.zipBytes) / ten.zipBytes))
       );
     } finally {
       if (prev === undefined) delete globalThis.localStorage;
