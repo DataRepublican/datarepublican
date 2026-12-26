@@ -112,6 +112,10 @@ exclude:
   - browse/tsv_chunks/1m
   - browse/tsv_chunks/all
   - browse/tsv_chunks/adj
+  # browse/tsv_chunks/hubs/ stays in the build: overflow + USG zips (~120 MB)
+  # Coolify copies into _site so Cloudflare serves them same-origin. Do not
+  # fold that directory into the adj exclude or nginx will answer the zips
+  # with the home page.
   - vitest.config.js
   # Repo docs, not site content. Without these Jekyll copies them into the
   # build, which publishes them and adds routes that tests/routes.txt does not

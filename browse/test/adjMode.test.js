@@ -25,12 +25,15 @@ describe("All adjacency loader", () => {
     expect(nextHostedBandId("all")).toBeNull();
   });
 
-  it("adjShardUrl matches the GTB shard zip pattern", () => {
+  it("adjShardUrl stays on GTB; hub zips are same-origin on the site CDN", () => {
     expect(g.vm.adjShardUrl(585)).toBe(
       "https://www.grumpytechbro.com/browse/tsv_chunks/adj/shard_585.tsv.zip"
     );
     expect(g.vm.adjHubUrl("hub_313_562618866_out_0.tsv.zip")).toBe(
-      "https://www.grumpytechbro.com/browse/tsv_chunks/adj/hub_313_562618866_out_0.tsv.zip"
+      "/browse/tsv_chunks/hubs/hub_313_562618866_out_0.tsv.zip"
+    );
+    expect(g.vm.adjHubUrl("usg.tsv.zip")).toBe(
+      "/browse/tsv_chunks/hubs/usg.tsv.zip"
     );
   });
 
