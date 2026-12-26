@@ -50,3 +50,7 @@ grants_final.tsv
 # which is the artifact the pipeline drops in and stays committed.
 noblogs/data.index.json
 noblogs/data.detail.json
+
+browse/tsv_chunks/1m/
+browse/tsv_chunks/all/
+browse/tsv_chunks/adj/

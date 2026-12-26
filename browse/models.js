@@ -55,8 +55,13 @@ export function canUpgradeBand(fromId, toId) {
 
 export function bandHasFiles(band) {
   if (!band || band.available === false) return false;
+  if (bandIsAdj(band)) return true;
   const files = band.files || [];
   return files.some((f) => (f.chunkCount || 0) > 0);
+}
+
+export function bandIsAdj(band) {
+  return !!(band && band.load === "adj" && band.adj && band.adj.shardCount > 0);
 }
 
 /** Next deeper band that this origin actually hosts. */
@@ -133,8 +138,9 @@ export function estimateBandLoadMs(bandId) {
   const from = bandById("10M");
   const to = bandById(bandId);
   if (!base || !from || !to || bandId === "10M") return base;
-  if (!from.zipBytes || !to.zipBytes) return null;
-  return Math.round(base * (to.zipBytes / from.zipBytes));
+  const toBytes = to.fetchBytes || to.zipBytes;
+  if (!from.zipBytes || !toBytes) return null;
+  return Math.round(base * (toBytes / from.zipBytes));
 }
 
 import ORGANIZATION_TYPES from "./charityTypes.js";
@@ -150,6 +156,8 @@ import {
   isGraphKey,
   kindFrom,
   PATIENT_SUBSIDY_ID,
+  shardId,
+  ADJ_SHARD_COUNT,
 } from "./graphIdentity.js";
 
 export {
@@ -160,6 +168,8 @@ export {
   isGraphKey,
   kindFrom,
   PATIENT_SUBSIDY_ID,
+  shardId,
+  ADJ_SHARD_COUNT,
 };
 let DEBUGLOG = false;
 let DEBUGSTOP = false;
@@ -378,6 +388,11 @@ async function hasValidData(db) {
         `IndexedDB data version ${versionRequest || "none"} != ${DATA_FILES.dbVersion}; will replace local store`
       );
       return false;
+    }
+    const loadMode = await idbGetMeta(db, "load");
+    if (loadMode === "adj") {
+      loadingViaDB();
+      return true;
     }
     const nCharities = await idbCount(db, CHARITY_STORE);
     const nGrants = await idbCount(db, GRANT_STORE);
@@ -827,6 +842,120 @@ async function fetchAndStoreTSV(db, files) {
     throw error;
   }
 }
+
+function zipTsvFile(zip, name) {
+  const exact = zip.file(name);
+  if (exact) return exact;
+  const hits = zip.file(new RegExp(`${name}$`));
+  return hits && hits[0] ? hits[0] : null;
+}
+
+function parseTsvRows(tsvText) {
+  const lines = tsvText.split("\n").filter((line) => line.trim());
+  if (lines.length < 2) return [];
+  const headers = lines[0].split("\t").map((h) => h.trim());
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const values = lines[i].split("\t").map((v) => (v ? v.trim() : ""));
+    const row = {};
+    headers.forEach((header, idx) => {
+      row[header] = idx < values.length ? values[idx] : "";
+    });
+    rows.push(row);
+  }
+  return rows;
+}
+
+function linkGovGrant(charity) {
+  if (!charity || !charity.govt_amt || charity.ein === GOV_EIN) return;
+  if (!Charity.getCharity(GOV_EIN)) {
+    Charity.buildCharityFromRow({
+      filer_ein: GOV_EIN,
+      filer_name: "US Government",
+      name: "US Government",
+      xml_name: "The Beast",
+      contrib_amt: 4.6e12,
+      tax_year: "2025",
+      org_type: "USG",
+      receipt_amt: 0,
+      govt_amt: 1,
+    });
+  }
+  const id = Grant.grantIDBuilder(GOV_EIN, charity.ein);
+  if (Grant.getGrant(id)) return;
+  Grant.loadGrantRow(
+    {
+      id,
+      filer_ein: GOV_EIN,
+      grant_ein: charity.ein,
+      amt: charity.govt_amt,
+      grantType: "gov",
+    },
+    "gov",
+    { accumulate: false }
+  );
+}
+
+async function ingestAdjZip(db, blob) {
+  const zip = await JSZip.loadAsync(blob);
+  const charityFile = zipTsvFile(zip, "charities.tsv");
+  const grantFile = zipTsvFile(zip, "grants.tsv");
+  const metaFile = zip.file("meta.json");
+  let meta = {};
+  if (metaFile) {
+    try {
+      meta = JSON.parse(await metaFile.async("text"));
+    } catch (e) {
+      meta = {};
+    }
+  }
+  const charityRows = charityFile
+    ? parseTsvRows(await charityFile.async("text"))
+    : [];
+  const grantRows = grantFile ? parseTsvRows(await grantFile.async("text")) : [];
+  const storedCharities = [];
+  for (const row of charityRows) {
+    if (!row.filer_ein || !isGraphKey(row.filer_ein)) continue;
+    row.name = row.filer_name || row.name || "";
+    Charity.buildCharityFromRow(row);
+    const c = Charity.getCharity(row.filer_ein);
+    if (c && c.adjComplete) linkGovGrant(c);
+    storedCharities.push(row);
+  }
+  const storedGrants = [];
+  for (const row of grantRows) {
+    let grant_ein = row.grant_ein;
+    let filer_ein = row.filer_ein;
+    if (grant_ein?.length === 7) grant_ein = "0" + grant_ein;
+    if (filer_ein?.length === 7) filer_ein = "0" + filer_ein;
+    const grant = {
+      id: `${filer_ein}~${grant_ein}`,
+      filer_ein,
+      grant_ein,
+      amt: parseInt(row.grant_amt || row.amt || "0", 10) || 0,
+      grantType: "regular",
+      inferred: row.inferred === "1" || row.inferred === "true",
+      suggested_ein: row.suggested_ein || "",
+    };
+    if (
+      grant.filer_ein &&
+      grant.grant_ein &&
+      grant.filer_ein !== grant.grant_ein &&
+      isGraphKey(grant.grant_ein)
+    ) {
+      Grant.loadGrantRow(grant, "regular", { accumulate: false });
+      storedGrants.push(grant);
+    }
+  }
+  if (db && storedCharities.length) {
+    await storeData(db, CHARITY_STORE, storedCharities);
+  }
+  if (db && storedGrants.length) {
+    await storeData(db, GRANT_STORE, storedGrants);
+  }
+  return meta;
+}
+
 /**
  * So this is an M-V-VM architecture.
  * M - Model, deals with the data
@@ -876,6 +1005,10 @@ export class BrowseViewModel {
     this.bandLoading = false;
     this.bandPrompt = false;
     this.clickMode = "focus";
+    this.adjMode = false;
+    this.loadedShards = new Set();
+    this.shardInflight = new Map();
+    this.adjOverflow = {};
     viewModel = this;
     this.resetAll();
   }
@@ -2090,7 +2223,9 @@ export class BrowseViewModel {
       if (await hasValidData(this.db)) {
         const storedBand =
           (await idbGetMeta(this.db, "band")) || defaultBandId();
+        const storedLoad = await idbGetMeta(this.db, "load");
         this.loadedBand = storedBand;
+        this.adjMode = storedLoad === "adj" || bandIsAdj(bandById(storedBand));
         if (typeof window !== "undefined" && window.applyLoadingCopy) {
           window.applyLoadingCopy(this.loadedBand, { fromStore: true });
         }
@@ -2253,6 +2388,9 @@ export class BrowseViewModel {
         }
       }
 
+      if (this.adjMode) {
+        await this.hydrateAdjFromURL();
+      }
       if (DEBUGLOG)
         console.log(
           `Grants Net ${formatNumber(Object.keys(Grant.grantLookup).length)}`
@@ -2271,15 +2409,33 @@ export class BrowseViewModel {
   }
 
   async ingestBandFromWeb(bandId) {
-    const files = filesForBand(bandId);
-    if (!files.length) {
-      throw new Error(`No files published for ${bandCutLabel(bandId)}`);
-    }
+    const band = bandById(bandId);
     this.loadedBand = bandId;
+    this.adjMode = bandIsAdj(band);
+    this.loadedShards = new Set();
+    this.shardInflight = new Map();
+    this.adjOverflow = {};
     if (DEBUGLOG) console.time("buildTheWorld");
     await this.buildTheWorld(this.db);
     if (DEBUGLOG) console.timeEnd("buildTheWorld");
 
+    if (this.adjMode) {
+      if (DEBUGLOG) console.time("buildGovCharity");
+      await this.buildGovCharity(this.db);
+      if (DEBUGLOG) console.timeEnd("buildGovCharity");
+      await idbPutMeta(this.db, {
+        generated: true,
+        version: DATA_FILES.dbVersion,
+        band: bandId,
+        load: "adj",
+      });
+      return;
+    }
+
+    const files = filesForBand(bandId);
+    if (!files.length) {
+      throw new Error(`No files published for ${bandCutLabel(bandId)}`);
+    }
     if (DEBUGLOG) console.time("loadTSVFiles");
     await fetchAndStoreTSV(this.db, files);
     if (DEBUGLOG) console.timeEnd("loadTSVFiles");
@@ -2300,7 +2456,103 @@ export class BrowseViewModel {
       generated: true,
       version: DATA_FILES.dbVersion,
       band: bandId,
+      load: "bulk",
     });
+  }
+
+  adjShardUrl(shard) {
+    const band = bandById(this.loadedBand);
+    const base = band && band.adj && band.adj.baseFile;
+    if (!base) throw new Error("No adjacency shard base URL");
+    return `${base}${shard}.tsv.zip`;
+  }
+
+  adjHubUrl(name) {
+    const band = bandById(this.loadedBand);
+    const base =
+      (band && band.adj && (band.adj.hubBaseFile || band.adj.baseFile)) || "";
+    if (base.endsWith("shard_")) {
+      return `${base.replace(/shard_$/, "")}${name}`;
+    }
+    return `${base}${name}`;
+  }
+
+  async fetchAdjShard(shard) {
+    if (this.loadedShards.has(shard)) return;
+    const pending = this.shardInflight.get(shard);
+    if (pending) return pending;
+    const run = (async () => {
+      const url = this.adjShardUrl(shard);
+      updateStatus(`Loading neighborhood shard ${shard}…`);
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} for ${url}`);
+      }
+      const meta = await ingestAdjZip(this.db, await response.blob());
+      if (meta && meta.overflow) {
+        for (const [ein, dirs] of Object.entries(meta.overflow)) {
+          this.adjOverflow[ein] = dirs;
+        }
+      }
+      this.loadedShards.add(shard);
+    })();
+    this.shardInflight.set(shard, run);
+    try {
+      await run;
+    } finally {
+      this.shardInflight.delete(shard);
+    }
+  }
+
+  async fetchAdjHub(name) {
+    if (this.loadedShards.has(name)) return;
+    const url = this.adjHubUrl(name);
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} for ${url}`);
+    }
+    await ingestAdjZip(this.db, await response.blob());
+    this.loadedShards.add(name);
+  }
+
+  async ensureAdj(ein) {
+    if (!this.adjMode) return;
+    const id = String(ein || "").split(/[:~]/)[0];
+    if (!id) return;
+    const band = bandById(this.loadedBand);
+    const nShards = (band && band.adj && band.adj.shardCount) || ADJ_SHARD_COUNT;
+    const c = Charity.getCharity(id);
+    if (!c || !c.adjComplete) {
+      await this.fetchAdjShard(shardId(id, nShards));
+    }
+  }
+
+  async ensureAdjOverflow(ein) {
+    if (!this.adjMode) return;
+    const id = String(ein || "").split(/[:~]/)[0];
+    const ov = this.adjOverflow[id];
+    if (!ov) return;
+    const files = [...(ov.out || []), ...(ov.in || [])];
+    for (const name of files) {
+      await this.fetchAdjHub(name);
+    }
+    delete this.adjOverflow[id];
+  }
+
+  async ensureAdjMany(eins) {
+    if (!this.adjMode) return;
+    const ids = [...new Set((eins || []).map((e) => String(e).split(/[:~]/)[0]))];
+    await Promise.all(ids.map((id) => this.ensureAdj(id)));
+  }
+
+  async hydrateAdjFromURL(
+    params = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : ""
+    )
+  ) {
+    if (!this.adjMode) return;
+    this.parseQueryParams(params);
+    await this.ensureAdjMany(this.getShowList());
   }
 
   /**
@@ -2333,6 +2585,7 @@ export class BrowseViewModel {
       );
       const tWeb = typeof performance !== "undefined" ? performance.now() : Date.now();
       await this.ingestBandFromWeb(bandId);
+      await this.hydrateAdjFromURL();
       const webMs =
         (typeof performance !== "undefined" ? performance.now() : Date.now()) -
         tWeb;
@@ -2611,11 +2864,17 @@ export class Charity {
       console.warn(`Skipping charity row: missing filer_ein`, row);
       return;
     }
+    const isMember = row.adj_role !== "stub";
+    const existing = Charity.charityLookup[ein];
+    if (existing) {
+      if (isMember) existing.adjComplete = true;
+      return existing;
+    }
     const name = row.name || row.filer_name || "Unknown Charity";
     let rAmt = parseInt(row.receipt_amt || "0", 10) || 0;
     let gAmt = parseInt(row.govt_amt || "0", 10) || 0;
     let cAmt = parseInt(row.contrib_amt || "0", 10) || 0;
-    return new Charity({
+    const c = new Charity({
       ein,
       name: titleCase(name),
       xml_name: row.xml_name,
@@ -2629,6 +2888,8 @@ export class Charity {
       denominator: row.denominator || null,
       row,
     });
+    c.adjComplete = isMember;
+    return c;
   }
 
   static kindFrom(row, ein) {
@@ -2710,6 +2971,7 @@ export class Charity {
     this.targetLinks = [];
     this.govDepth = Infinity;
     this.isGov = this.ein == GOV_EIN;
+    this.adjComplete = true;
     this.kind = Charity.kindFrom(row, ein);
     this.suggestedEin = (row && (row.suggested_ein || row.suggestedEin)) || null;
     if (this.govt_amt > 0) {
@@ -3622,7 +3884,7 @@ export class Grant {
   }
 
   /** factory for the file read */
-  static loadGrantRow(row, grantType) {
+  static loadGrantRow(row, grantType, opts = {}) {
     let filer_ein = row.filer_ein;
     let grant_ein = row.grant_ein;
     if (filer_ein?.length === 7) filer_ein = "0" + filer_ein;
@@ -3665,7 +3927,7 @@ export class Grant {
     const id = Grant.grantIDBuilder(filer_ein, grant_ein);
     const g = Grant.getGrant(id);
     if (g) {
-      g.addAmt(amt);
+      if (opts.accumulate !== false) g.addAmt(amt);
       return g;
     } else {
       return new Grant({

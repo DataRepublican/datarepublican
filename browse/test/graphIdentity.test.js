@@ -9,6 +9,7 @@ import {
   isPatientSubsidyTarget,
   kindFrom,
   PATIENT_SUBSIDY_ID,
+  shardId,
 } from "../graphIdentity.js";
 
 const GATES_GHOST_GIN = "70" + "ab".repeat(32);
@@ -56,6 +57,16 @@ describe("isGraphKey", () => {
     expect(isGraphKey("SEE")).toBe(false);
     expect(isGraphKey("")).toBe(false);
     expect(isGraphKey("70short")).toBe(false);
+  });
+});
+
+describe("shardId", () => {
+  it("matches 990tools/browse_adj.py FNV-1a goldens", () => {
+    expect(shardId("911663695", 1024)).toBe(585);
+    expect(shardId("001", 1024)).toBe(308);
+    expect(shardId("etc911663695", 1024)).toBe(161);
+    expect(shardId("042103594", 1024)).toBe(113);
+    expect(shardId("70" + "ab".repeat(32), 1024)).toBe(498);
   });
 });
 
